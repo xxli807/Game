@@ -47,7 +47,7 @@ async function round(mode) {
   const seen = await sim(guest, g => g.sim.player.x), truth = await sim(host, g => g.sim.guest.x)
   assert.ok(Math.abs(seen - truth) < 60, `好友画面应跟上房主（差 ${Math.abs(seen - truth).toFixed(0)}）`)
   // 好友轻点技能：自动瞄准打中房主对局里的敌将，伤害数字只出现在好友那边
-  const foe = await sim(host, g => { const me = g.sim.guest, f = g.sim.heroes.find(h => h.team !== me.team && !h.isPlayer); Object.assign(f, { x: me.x + 260, y: me.y, stun: 30, hp: 20000, maxHp: 20000 }); return f.id })
+  const foe = await sim(host, g => { const me = g.sim.guest, f = g.sim.heroes.find(h => h.team !== me.team && !h.isPlayer); Object.assign(f, { x: me.x + (me.x > 1800 ? -260 : 260), y: me.y, stun: 30, hp: 20000, maxHp: 20000 }); return f.id }) // toward the centre: red starts against the map edge
   await guest.waitForTimeout(200)
   // Damage numbers fade within a second, so count them as they appear rather than looking afterwards.
   await guest.evaluate(() => { window.__mine = 0; new MutationObserver(list => { for (const m of list) for (const n of m.addedNodes) if (n.classList?.contains('al-mine')) window.__mine++ }).observe(document.body, { childList: true, subtree: true }) })

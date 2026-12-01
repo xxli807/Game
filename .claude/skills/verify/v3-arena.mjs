@@ -320,7 +320,7 @@ try {
   await page.keyboard.press('p'); await page.waitForFunction(() => window.hud?.status === 'playing')
   await page.evaluate(() => game.destroy()); await page.close()
   // 4b. 真实界面：大厅 → 赛前 → 对战
-  for (const [name, viewport, touch] of [['桌面', { width: 1280, height: 760 }, false], ['手机横屏', { width: 844, height: 390 }, true]]) {
+  for (const [name, viewport, touch] of [['桌面', { width: 1280, height: 760 }, false], ['平板横屏', { width: 1180, height: 820 }, true], ['手机横屏', { width: 844, height: 390 }, true], ['小屏手机横屏', { width: 568, height: 320 }, true], ['手机竖屏', { width: 390, height: 664 }, true]]) {
     const view = await browser.newPage({ viewport, hasTouch: touch, isMobile: touch }); watch(view)
     await view.goto(`${url}/v3/`)
     await view.click('.arena-start-btn')
@@ -330,6 +330,21 @@ try {
     await view.click('.arena-go')
     await view.waitForFunction(() => document.querySelector('.arena-hud') && !document.querySelector('.arena-loading'), null, { timeout: 40000 })
     assert.equal(await view.getAttribute('.arena-canvas', 'data-renderer'), 'arena', `${name}：战场渲染器应启动`)
+    // 竖屏手机先提示横过来，可以选择继续竖屏；横屏与桌面不出现这个提示
+    const upright = name === '手机竖屏'
+    assert.equal(await view.locator('.arena-rotate').isVisible(), upright, `${name}：${upright ? '应' : '不应'}提示把手机横过来`)
+    if (upright) await view.getByRole('button', { name: '仍用竖屏' }).click()
+    // HUD 各块互不遮挡（含开局的天命卷），触屏按键不小于 34px
+    const clash = await view.evaluate(() => {
+      const boxes = [...document.querySelectorAll('.arena-map, .arena-score, .arena-tools, .arena-shop, .arena-plate, .arena-pad button, .arena-stick, .arena-offer')]
+        .filter(e => e.getClientRects().length).map(e => ({ n: e.className, r: e.getBoundingClientRect() }))
+      const out = []
+      for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) { const a = boxes[i].r, b = boxes[j].r; if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) out.push(`${boxes[i].n} × ${boxes[j].n}`) }
+      for (const e of document.querySelectorAll('.arena-hud button')) { const r = e.getBoundingClientRect(); if (r.width && Math.min(r.width, r.height) < 33.5) out.push(`${e.className || e.textContent} 只有 ${Math.round(Math.min(r.width, r.height))}px`) }
+      for (const e of document.querySelectorAll('.arena-hud > *')) { const r = e.getBoundingClientRect(); if (r.width && (r.right > innerWidth + 1 || r.bottom > innerHeight + 1 || r.left < -1)) out.push(`${e.className} 超出屏幕`) }
+      return out
+    })
+    assert.deepEqual(clash, [], `${name}：界面重叠或按键太小`)
     assert.equal(await view.locator('.arena-skill').count(), 3, `${name}：应有三个技能键`)
     if (touch) assert.ok(await view.locator('.arena-stick').isVisible(), '触屏应显示摇杆')
     await view.locator('.arena-skill.s0').click()
@@ -345,6 +360,24 @@ try {
     assert.ok(!overflow, `${name}：页面不应横向溢出`)
     await view.close()
   }
+  // 4c. 全屏：能全屏的浏览器直接全屏并能退出；iPhone Safari（没有全屏接口）弹出添加到主屏幕 / 隐藏工具栏的说明；从主屏幕打开时不显示按钮
+  {
+    const lobby = async (options, init) => { const v = await browser.newPage(options); watch(v); if (init) await v.addInitScript(init); await v.goto(`${url}/v3/`); await v.click('.arena-start-btn'); await v.waitForSelector('.arena-friends'); return v }
+    let v = await lobby({ viewport: { width: 1280, height: 760 } })
+    await v.click('.arena-full'); await v.waitForFunction(() => document.fullscreenElement)
+    await v.getByRole('button', { name: /退出全屏/ }).click(); await v.waitForFunction(() => !document.fullscreenElement); await v.close()
+    const iphone = { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' }
+    v = await lobby(iphone, () => { for (const k of ['fullscreenEnabled', 'webkitFullscreenEnabled']) Object.defineProperty(Document.prototype, k, { get: () => false }) })
+    await v.click('.arena-full'); await v.waitForSelector('.arena-full-guide')
+    assert.ok(await v.getByText('隐藏工具栏').first().isVisible() && await v.getByText('添加到主屏幕').first().isVisible(), 'iPhone：应说明添加到主屏幕与隐藏工具栏')
+    assert.ok(await v.evaluate(() => document.querySelector('.arena-full-guide button').getBoundingClientRect().bottom <= innerHeight), 'iPhone 横屏：说明应完整放得下')
+    await v.getByRole('button', { name: '知道了' }).click(); assert.equal(await v.locator('.arena-full-guide').count(), 0); await v.close()
+    v = await lobby(iphone, () => Object.defineProperty(navigator, 'standalone', { get: () => true }))
+    assert.equal(await v.locator('.arena-full').count(), 0, '从主屏幕打开时不应再显示全屏按钮'); await v.close()
+    const manifest = await (await fetch(`${url}/v3/arts/v3-app/manifest.webmanifest`)).json()
+    assert.equal(new URL(manifest.start_url, `${url}/v3/arts/v3-app/manifest.webmanifest`).pathname, '/v3/', '主屏幕图标应打开 v3')
+    for (const icon of ['icon-180.png', 'icon-192.png', 'icon-512.png']) assert.equal((await fetch(`${url}/v3/arts/v3-app/${icon}`)).status, 200, `应提供 ${icon}`)
+  }
   assert.deepEqual(errors, [], `控制台有报错：${errors.slice(0, 3).join(' | ')}`)
-  console.log('✓ 界面通过：键盘移动 / 技能 / 买装 / 暂停均由真实事件驱动；桌面与手机横屏都能从大厅走到对战并操作，控制台零报错')
+  console.log('✓ 界面通过：键盘移动 / 技能 / 买装 / 暂停均由真实事件驱动；桌面、平板、手机横屏、小屏手机与竖屏都能从大厅走到对战并操作，界面互不遮挡、按键不小于 34px，竖屏提示横过来；全屏按钮可进可退，iPhone 给出主屏幕 / 隐藏工具栏说明，主屏幕图标与清单可用，控制台零报错')
 } finally { await browser.close() }

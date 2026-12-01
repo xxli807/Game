@@ -156,7 +156,7 @@ export class ArenaRenderer {
     canvas.dataset.renderer = 'arena'
     this.scene.background = new T.Color('#1d2a24'); this.scene.fog = new T.Fog('#1d2a24', 90, 210)
     this.scene.add(new T.HemisphereLight('#e6ecd8', '#4d4a36', 1.25), this.sun, this.sun.target)
-    this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048)
+    this.sun.castShadow = true; const sharp = window.matchMedia('(pointer: coarse)').matches ? 1024 : 2048; this.sun.shadow.mapSize.set(sharp, sharp)
     Object.assign(this.sun.shadow.camera, { left: -46, right: 46, top: 46, bottom: -46, near: 1, far: 140 })
     this.sun.shadow.bias = -0.0005; this.sun.shadow.normalBias = 0.04
     this.buildGround(); this.buildStructures()

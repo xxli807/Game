@@ -143,6 +143,10 @@ npm run dev:v3    # 调试 v3
   不做双端同步模拟（各设备浮点函数可能不同）。好友断线由 AI 接管其英雄。只有两人、无 TURN 中继、未用两台真实设备试过。
   改 `net.ts` / `sync.ts` / `sim.ts` 的座位与事件 / `game.ts` 的联机分支后跑 `node --import ./.claude/skills/verify/gpu.mjs .claude/skills/verify/v3-arena-online.mjs`
   （`?net=local` 走同一浏览器的 BroadcastChannel，不碰外部服务）。
+- **手机适配（2026-11-17）**：触屏横屏有独立的紧凑布局（`arena.css` 末尾的 phones 一节，只在 `pointer: coarse` 下生效，桌面不变）；
+  竖屏先提示横过来，可选继续竖屏。改 HUD 后跑 `v3-arena.mjs`：它在五种屏幕尺寸下断言 HUD 互不遮挡、按键 ≥34px。
+- **全屏（2026-11-24）**：iPhone Safari 不允许网页全屏，只能添加到主屏幕（`public/arts/v3-app/` 的清单与图标）或「aA → 隐藏工具栏」。
+  「⛶ 全屏游玩」按钮（`arena/Fullscreen.tsx`）能全屏就直接全屏，iPhone 上改为弹出这两条说明。注意 `(display-mode: fullscreen)` 在普通全屏时也成立。
 - 设计、平衡口径与已知限制见 `Plan/game3-arena.md`。
 
 ## v3 战斗角色更新（2026-10-07）

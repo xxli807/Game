@@ -3,6 +3,7 @@ import { CLASS_NAMES, DIFFICULTIES, HEROES, ULT_LEVEL, heroByName } from './data
 import { ArenaGame, type ArenaHud, type NetRole } from './game'
 import { cleanCode, hostRoom, joinRoom, type Link, type Room } from './net'
 import type { ArenaOptions } from './sim'
+import { FullscreenButton } from './Fullscreen'
 import './arena.css'
 
 // 逐鹿：三路推塔对战。React 只负责赛前说明、HUD 与结算；每帧的东西都在 ArenaGame 里。
@@ -23,6 +24,7 @@ type Lobby =
   | { phase: 'hosting'; mode: Mode; room: Room; link?: Link; friend?: string }
   | { phase: 'joining'; code: string }
   | { phase: 'joined'; link: Link; mode?: Mode; host?: string }
+const UPRIGHT_KEY = 'dingge:v3:arena-upright'
 const MODE_NAMES: Record<Mode, string> = { coop: '同队合作', versus: '对战' }
 
 export default function Arena({ hero, onFinish, onExit }: Props) {
@@ -110,6 +112,7 @@ export default function Arena({ hero, onFinish, onExit }: Props) {
         {DIFFICULTIES.map(d => <button key={d.id} className={difficulty === d.id ? 'on' : ''} aria-pressed={difficulty === d.id} onClick={() => setDifficulty(d.id)}><b>{d.name}</b><small>{d.note}</small></button>)}
       </fieldset>
       <button className="arena-go" onClick={() => setMatch(1)} disabled={lobby.phase !== 'idle'}>单人开战 →</button>
+      <FullscreenButton />
       <section className="arena-friends" aria-label="与好友同玩">
         <h2>与好友同玩</h2>
         {lobby.phase === 'idle' && <>
@@ -152,6 +155,17 @@ function Match({ hero, difficulty, onFinish, onExit, onAgain, onBrief, options, 
   const [stick, setStick] = useState({ x: 0, y: 0 })
   const stickPointer = useRef<number | null>(null)
   const settled = useRef(false)
+  const [upright, setUpright] = useState(() => { try { return localStorage.getItem(UPRIGHT_KEY) === '1' } catch { return false } })
+  const keepUpright = () => { setUpright(true); try { localStorage.setItem(UPRIGHT_KEY, '1') } catch { /* private mode */ } }
+
+  // iPhone Safari: no pinch zoom, rubber-band scrolling or long-press menus in the middle of a fight.
+  useEffect(() => {
+    const stop = (e: Event) => e.preventDefault()
+    const root = document.documentElement, before = [root.style.overscrollBehavior, document.body.style.overflow]
+    root.style.overscrollBehavior = 'none'; document.body.style.overflow = 'hidden'
+    document.addEventListener('gesturestart', stop); document.addEventListener('contextmenu', stop)
+    return () => { root.style.overscrollBehavior = before[0]; document.body.style.overflow = before[1]; document.removeEventListener('gesturestart', stop); document.removeEventListener('contextmenu', stop) }
+  }, [])
 
   useEffect(() => {
     if (!canvas.current) return
@@ -200,6 +214,12 @@ function Match({ hero, difficulty, onFinish, onExit, onAgain, onBrief, options, 
   return <main className={`arena${me && !me.alive ? ' arena-dead' : ''}`}>
     <canvas ref={canvas} className="arena-canvas" tabIndex={0} aria-label="逐鹿战场。WASD 移动，J 或空格攻击，Q E R 释放技能，B 回城，F 治疗，C 闪现，G 购买推荐装备。" />
     {hud?.status === 'loading' && <p className="arena-loading" role="status">战场布阵中…</p>}
+    {!upright && <section className="arena-rotate" role="dialog" aria-label="建议横屏">
+      <b aria-hidden="true">⟲</b><h2>把手机横过来</h2>
+      <p>横屏视野更宽，摇杆和技能也不会挡住战场。<br />打不开横屏？先在控制中心关掉「竖排方向锁定」。</p>
+      <button onClick={keepUpright}>仍用竖屏</button>
+      <FullscreenButton />
+    </section>}
     {hud && me && <div className="arena-hud" {...(modal ? { inert: '' } : {})}>
       <canvas ref={map} className="arena-map" width={300} height={300} aria-label="小地图" />
       <header className="arena-score" aria-label="比分">
@@ -226,7 +246,7 @@ function Match({ hero, difficulty, onFinish, onExit, onAgain, onBrief, options, 
       </button>}
 
       {me.offer && <section className="arena-offer" aria-label="升级三选一">
-        <p>{me.picks > 1 ? `天命卷 · 还有 ${me.picks} 次选择` : '天命卷 · 选一项'}<small>按 1 / 2 / 3 或点选</small></p>
+        <p>{me.picks > 1 ? `天命卷 · 还有 ${me.picks} 次选择` : '天命卷 · 选一项'}<small className="arena-keys">按 1 / 2 / 3 或点选</small></p>
         <div>{me.offer.map((card, i) => <button key={`${card.title}${i}`} className={`arena-card${card.tag === '觉醒' ? ' awake' : card.tag === '新武学' ? ' fresh' : ''}`} style={{ ['--card' as string]: card.color }} onClick={() => game.current?.pick(i)}>
           <kbd>{i + 1}</kbd><em>{card.tag}</em><b>{card.glyph}</b><strong>{card.title}</strong><span>{card.desc}</span>
           {card.max > 1 && <i className="arena-pips">{Array.from({ length: card.max }, (_, n) => <u key={n} className={n <= card.rank ? 'on' : ''} />)}</i>}
@@ -260,7 +280,7 @@ function Match({ hero, difficulty, onFinish, onExit, onAgain, onBrief, options, 
         <button className="arena-prefer minion" aria-label="优先攻击小兵" disabled={!me.alive} {...hold('minion')}>兵</button>
         <button className="arena-prefer tower" aria-label="优先攻击防御塔" disabled={!me.alive} {...hold('tower')}>塔</button>
       </div>
-      <div className="arena-stick" role="group" aria-label="移动摇杆" onPointerDown={e => { if (stickPointer.current !== null) return; stickPointer.current = e.pointerId; e.currentTarget.setPointerCapture(e.pointerId); moveStick(e) }} onPointerMove={moveStick} onPointerUp={stopStick} onPointerCancel={stopStick} onLostPointerCapture={stopStick}><i style={{ transform: `translate(${stick.x * 38}px, ${stick.y * 38}px)` }} /></div>
+      <div className="arena-stick" role="group" aria-label="移动摇杆" onPointerDown={e => { if (stickPointer.current !== null) return; stickPointer.current = e.pointerId; e.currentTarget.setPointerCapture(e.pointerId); moveStick(e) }} onPointerMove={moveStick} onPointerUp={stopStick} onPointerCancel={stopStick} onLostPointerCapture={stopStick}><i style={{ ['--sx' as string]: stick.x, ['--sy' as string]: stick.y }} /></div>
       <p className="arena-help">WASD 移动 · J / 空格 / 鼠标左键 攻击 · Q E R 技能（轻点自动瞄准敌将，按住可手动瞄准） · B 回城 · F 治疗 · C 闪现 · G 买装 · Tab 战绩</p>
       {board && <Board hud={hud} />}
     </div>}
@@ -285,7 +305,7 @@ function Match({ hero, difficulty, onFinish, onExit, onAgain, onBrief, options, 
         <h2>{leaving ? '放弃这一局？' : hud.online ? '菜单' : '已暂停'}</h2>
         {hud.online && !leaving && <p className="arena-room-note">联机对局不会暂停——你的英雄仍在战场上，请尽快回来。</p>}
         {leaving ? <><p>这一局不会计入战绩。</p><button autoFocus className="arena-go" onClick={() => setLeaving(false)}>继续对战</button><button className="arena-back" onClick={onExit}>放弃并返回</button></>
-          : <><p>推掉一路的两座塔，再击毁敌方大鼎。塔下没有己方小兵时不要硬闯。</p><button autoFocus className="arena-go" onClick={() => game.current?.togglePause()}>继续对战</button><button className="arena-back" onClick={() => setLeaving(true)}>返回君王选择</button></>}
+          : <><p>推掉一路的两座塔，再击毁敌方大鼎。塔下没有己方小兵时不要硬闯。</p><button autoFocus className="arena-go" onClick={() => game.current?.togglePause()}>继续对战</button><FullscreenButton /><button className="arena-back" onClick={() => setLeaving(true)}>返回君王选择</button></>}
       </div>}
     </section>}
   </main>
